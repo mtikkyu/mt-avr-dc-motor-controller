@@ -33,8 +33,6 @@ static uint32_t time_speed_loop = 0;
 static uint32_t time_current_loop = 0;
 static uint32_t pre_time_speed = 0;
 
-static int32_t sp_accumulator = 0;
-
 static int32_t clamp(int32_t x, int32_t limit) {
   if (x > limit) return limit;
   if (x < -limit) return -limit;
@@ -104,9 +102,7 @@ static void speed_loop(void) {
 
   if (control_mode != MODE_SPEED) return;
 
-  sp_accumulator = sp_accumulator + setpoint_speed - (sp_accumulator >> 3);
-  int32_t sp_filtered = sp_accumulator >> 3;
-  int32_t error = sp_filtered - motor_speed;
+  int32_t error = setpoint_speed - motor_speed;
 
   sum_error_speed = clamp(sum_error_speed + error, MAX_SUM_ERROR_SPEED);
 

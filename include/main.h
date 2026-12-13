@@ -19,6 +19,7 @@
 
 #define GET_GPIO_INPUT(x, y) (x & (1 << y))
 
+// RPM = dPulse * 60,000,000 us / (34 gear ratio * 11 PPR * dt us)
 #define K_CAL_SPEED 160428L
 
 #define KP_SPEED 1500
