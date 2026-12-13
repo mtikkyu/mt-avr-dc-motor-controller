@@ -21,19 +21,17 @@ Speed and current are streamed over UART for live plotting.
 ## Control architecture
 
 ```mermaid
-flowchart LR
-    SP["Speed setpoint<br/>(RPM, from UART)"] --> S1(("Σ"))
-    S1 -->|"speed error"| SPI["Speed PI<br/>every 10 ms"]
-    SPI -->|"current setpoint<br/>(±400 mA)"| S2(("Σ"))
-    S2 -->|"current error"| CPI["Current PI<br/>every 2 ms"]
-    CPI -->|"duty ±1550<br/>+ direction"| HB["H-bridge<br/>10 kHz PWM"]
+flowchart TB
+    SP(["Speed setpoint (RPM)"]) --> S1(("Σ"))
+    S1 --> SPI["Speed PI<br/>every 10 ms"]
+    SPI -->|"current setpoint<br/>±400 mA"| S2(("Σ"))
+    S2 --> CPI["Current PI<br/>every 2 ms"]
+    CPI -->|"duty ±1550<br/>+ DIR"| HB["H-bridge<br/>10 kHz PWM"]
     HB --> M["DC motor<br/>34:1 gearbox"]
-    M --> ENC["Encoder 11 PPR<br/>INT0, 1x"]
-    ENC -->|"Δcount / Δt"| SPD["Speed calc"]
-    SPD -->|"−"| S1
-    M --> SH["Shunt 0.05 Ω<br/>+ amp ×20"]
-    SH --> ADC["ADC, triggered by<br/>Timer1 overflow + EMA"]
-    ADC -->|"−"| S2
+    M --> ENC["Encoder<br/>Δcount / Δt"]
+    M --> CS["Shunt + amp<br/>ADC + EMA"]
+    ENC -->|"−"| S1
+    CS -->|"−"| S2
 ```
 
 The outer speed loop turns the speed error into a current setpoint, clamped to ±400 mA.
