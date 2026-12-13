@@ -7,8 +7,6 @@ Speed and current are streamed over UART for live plotting.
 > This project was developed as part of the course **010113027 Microprocessors & Embedded Computer Systems**,
 > semester 2/2568 (academic year 2025), King Mongkut's University of Technology North Bangkok (KMUTNB).
 
-[ภาษาไทยอยู่ด้านล่าง ↓](#ภาษาไทย)
-
 ## Features
 
 - **Cascaded PI control**: an outer speed loop (10 ms) produces the current setpoint for an inner current loop (2 ms)
@@ -125,75 +123,3 @@ src/
 ## License
 
 [MIT](LICENSE)
-
----
-
-## ภาษาไทย
-
-Firmware แบบ bare-metal (เขียน register ตรง) สำหรับคุมความเร็ว DC motor แบบมีเกียร์ด้วย ATmega328P
-ใช้ cascaded PI: speed loop ส่งค่าออกไปเป็น setpoint ของ current loop แล้วขับ H-bridge ผ่าน PWM 10 kHz
-ส่งค่าความเร็วและกระแสออกทาง UART เพื่อ plot แบบ real-time ได้
-
-> โปรเจกต์นี้เป็นส่วนหนึ่งของรายวิชา **010113027 Microprocessors & Embedded Computer Systems**
-> ภาคเรียนที่ 2/2568 มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ (มจพ.)
-
-### จุดเด่น
-
-- **Cascaded PI**: speed loop ทุก 10 ms ส่ง setpoint ให้ current loop ที่ทำทุก 2 ms
-- **ใช้แค่ fixed-point**: gain เป็น Q8 ไม่ใช้ `float` เลย
-- **ADC sync กับ PWM**: Timer1 overflow สั่ง trigger ADC ทุกรอบ และกรองด้วย EMA ใน ISR
-- **Encoder** ต่อที่ INT0 ใช้ 1x decoding
-- **Driver เขียนเอง** ทั้ง UART (RX ring buffer + `printf`) และ `micros()` จาก Timer0
-- **โหมด open-loop duty** ไว้ทดสอบ hardware และจูน gain
-
-### โครงสร้างการควบคุม
-
-ดู block diagram ในหัวข้อ [Control architecture](#control-architecture) ด้านบน
-Speed loop แปลง error ของความเร็วเป็น current setpoint โดยจำกัดไว้ที่ ±400 mA
-Current loop แปลง error ของกระแสเป็น duty แบบมีเครื่องหมาย เครื่องหมายใช้กำหนดขา DIR ส่วนขนาดส่งเข้า OCR1A
-ในโหมด open-loop (`d<duty>`) จะข้าม PI ทั้งสองตัว แล้วส่ง duty ไปที่ H-bridge ตรงๆ
-
-### Hardware และ Pinout
-
-ดูตาราง [Hardware](#hardware) และ [Pinout](#pinout) ด้านบน
-สรุปสั้นๆ: PWM อยู่ที่ D9, DIR ที่ D8, EN ที่ D10, encoder A/B ที่ D2/D3 และ current sense ที่ A0
-
-### Build และ Flash
-
-ใช้ PlatformIO: สั่ง `pio run` เพื่อ build, `pio run -t upload` เพื่อ flash และ `pio device monitor -b 115200` เพื่อเปิด serial
-
-### คำสั่งทาง Serial
-
-พิมพ์คำสั่งแล้วกด Enter
-
-| คำสั่ง | ผล |
-|---|---|
-| `300` | โหมด speed (ค่าเริ่มต้น): ตั้งความเร็วแกนขาออกเป็น 300 RPM ใส่ค่าติดลบเพื่อหมุนกลับทาง |
-| `0` | หยุด: PWM เป็น 0 และ reset integrator |
-| `d500` | โหมด open-loop: ตั้ง PWM duty = 500 (ช่วง ±1550 โดย 1600 = 100 %) |
-
-ค่าที่ส่งออกมาใช้ format ของ [Teleplot](https://github.com/nesnes/teleplot) จึงเปิด plot ใน VS Code ได้ทันที
-
-### การจูน
-
-Gain และ limit อยู่ใน `include/main.h`
-ค่า calibration มี `K_CAL_SPEED` ใน `main.h` และ `ADC_OFFSET` / `K_CAL_CURRENT` ใน `include/adc.h`
-ถ้าใช้ motor, encoder หรือ shunt ที่ต่างจากนี้ ให้คำนวณค่าพวกนี้ใหม่ก่อน ดูสูตรได้ในหัวข้อ [Tuning](#tuning) ด้านบน
-
-### ข้อจำกัดที่รู้อยู่
-
-- **Telemetry ทำให้ main loop ช้าลง:** `printf` 4 บรรทัดส่งประมาณ 40 ตัวอักษรต่อรอบ ที่ 115200 baud ใช้เวลาประมาณ 3.5 ms
-  ผลคือ current loop ทำงานจริงประมาณทุก 4 ms แทนที่จะเป็น 2 ms และรอบของ speed loop ก็ไม่คงที่
-  ค่าความเร็วยังถูกต้อง เพราะคำนวณจาก Δt ที่วัดจริง แต่ gain ที่ใช้ได้ผลจริงจะขึ้นกับจังหวะเวลานี้
-- **ความละเอียดของความเร็วต่ำ:** encoder แบบ 1x ได้ 11 count ต่อรอบมอเตอร์
-  ใน 10 ms นับได้ 1 count เท่ากับประมาณ 16 RPM ที่แกนขาออก ความเร็วต่ำจึงมี noise มาก
-  ถ้าเปลี่ยนเป็น 4x (ใช้ INT0 + INT1 และนับทั้งสองขอบ) จะละเอียดขึ้น 4 เท่า
-- **ไม่มีการปรับรูป setpoint:** ถ้าเปลี่ยน setpoint แบบ step ตัว speed loop จะชนเพดาน ±400 mA ทันที เมื่อ step ใหญ่จึงมี overshoot
-- **Anti-windup มีแค่การ clamp integrator**
-- **ไม่มี over-current protection ระดับ hardware:** กระแสถูกจำกัดแค่ด้วยการ clamp setpoint ใน software ถ้ามอเตอร์ติดขัดหรือ firmware มีปัญหา hardware จะไม่ตัดให้
-- **ADC offset เป็นค่าคงที่:** `ADC_OFFSET` ไม่ได้ calibrate ตอนเปิดเครื่อง ถ้า amplifier drift ค่ากระแสจะเพี้ยนตาม
-- **การ parse คำสั่งยังพื้นฐาน:** ข้อความที่ไม่ใช่ตัวเลขจะถูกอ่านเป็น `0` ซึ่งทำให้มอเตอร์หยุด
-
-### License
-
-[MIT](LICENSE) เอาไปใช้ แก้ไข หรือใช้เชิงพาณิชย์ได้ ขอแค่ให้คงข้อความ license ไว้
