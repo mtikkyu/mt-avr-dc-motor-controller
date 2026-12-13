@@ -4,6 +4,9 @@ Bare-metal (register-level) firmware for closed-loop speed control of a geared D
 A cascaded PI controller, with a speed loop feeding a current loop, drives an H-bridge through 10 kHz PWM.
 Speed and current are streamed over UART for live plotting.
 
+> This project was developed as part of the course **010113027 Microprocessors & Embedded Computer Systems**,
+> semester 2/2568 (academic year 2025), King Mongkut's University of Technology North Bangkok (KMUTNB).
+
 [ภาษาไทยอยู่ด้านล่าง ↓](#ภาษาไทย)
 
 ## Features
@@ -14,6 +17,28 @@ Speed and current are streamed over UART for live plotting.
 - **Quadrature encoder** on INT0 (1x decoding)
 - **Custom drivers**: UART with RX ring buffer and `printf`, and `micros()` from Timer0
 - **Open-loop duty mode** for testing the hardware and tuning gains
+
+## Control architecture
+
+```mermaid
+flowchart LR
+    SP["Speed setpoint<br/>(RPM, from UART)"] --> S1(("Σ"))
+    S1 -->|"speed error"| SPI["Speed PI<br/>every 10 ms"]
+    SPI -->|"current setpoint<br/>(±400 mA)"| S2(("Σ"))
+    S2 -->|"current error"| CPI["Current PI<br/>every 2 ms"]
+    CPI -->|"duty ±1550<br/>+ direction"| HB["H-bridge<br/>10 kHz PWM"]
+    HB --> M["DC motor<br/>34:1 gearbox"]
+    M --> ENC["Encoder 11 PPR<br/>INT0, 1x"]
+    ENC -->|"Δcount / Δt"| SPD["Speed calc"]
+    SPD -->|"−"| S1
+    M --> SH["Shunt 0.05 Ω<br/>+ amp ×20"]
+    SH --> ADC["ADC, triggered by<br/>Timer1 overflow + EMA"]
+    ADC -->|"−"| S2
+```
+
+The outer speed loop turns the speed error into a current setpoint, clamped to ±400 mA.
+The inner current loop turns the current error into a signed PWM duty: the sign sets the DIR pin and the magnitude goes to OCR1A.
+In open-loop mode (`d<duty>`), both PI blocks are bypassed and the duty goes straight to the H-bridge.
 
 ## Hardware
 
@@ -85,6 +110,20 @@ src/
   uart.cpp     interrupt-driven UART
 ```
 
+## Known limitations
+
+- **Telemetry blocks the main loop.** The four `printf` lines send about 40 characters per pass, which takes about 3.5 ms at 115200 baud.
+  As a result, the current loop actually runs about every 4 ms instead of every 2 ms, and the speed loop's period varies.
+  The speed calculation uses the measured Δt, so the speed value stays correct, but the effective PI gains depend on this timing.
+- **Coarse speed resolution.** With 1x decoding, the encoder gives 11 counts per motor revolution.
+  One count in a 10 ms window is about 16 RPM at the output shaft, so low speeds are noisy.
+  Switching to 4x decoding (INT0 + INT1, both edges) would improve this four times.
+- **No setpoint shaping.** A step in the speed setpoint drives the speed loop straight into its ±400 mA limit, so expect overshoot on large steps.
+- **Integrator clamping is the only anti-windup.**
+- **No hardware over-current protection.** Current is limited only by the software setpoint clamp. A stalled motor or a firmware fault is not caught by hardware.
+- **Fixed ADC offset.** `ADC_OFFSET` is a constant and is not calibrated at power-up, so amplifier drift appears as a current error.
+- **Minimal command parsing.** Any text that is not a number is read as `0`, which stops the motor.
+
 ## License
 
 [MIT](LICENSE)
@@ -97,6 +136,9 @@ Firmware แบบ bare-metal (เขียน register ตรง) สำหร�
 ใช้ cascaded PI: speed loop ส่งค่าออกไปเป็น setpoint ของ current loop แล้วขับ H-bridge ผ่าน PWM 10 kHz
 ส่งค่าความเร็วและกระแสออกทาง UART เพื่อ plot แบบ real-time ได้
 
+> โปรเจกต์นี้เป็นส่วนหนึ่งของรายวิชา **010113027 Microprocessors & Embedded Computer Systems**
+> ภาคเรียนที่ 2/2568 มหาวิทยาลัยเทคโนโลยีพระจอมเกล้าพระนครเหนือ (มจพ.)
+
 ### จุดเด่น
 
 - **Cascaded PI**: speed loop ทุก 10 ms ส่ง setpoint ให้ current loop ที่ทำทุก 2 ms
@@ -105,6 +147,13 @@ Firmware แบบ bare-metal (เขียน register ตรง) สำหร�
 - **Encoder** ต่อที่ INT0 ใช้ 1x decoding
 - **Driver เขียนเอง** ทั้ง UART (RX ring buffer + `printf`) และ `micros()` จาก Timer0
 - **โหมด open-loop duty** ไว้ทดสอบ hardware และจูน gain
+
+### โครงสร้างการควบคุม
+
+ดู block diagram ในหัวข้อ [Control architecture](#control-architecture) ด้านบน
+Speed loop แปลง error ของความเร็วเป็น current setpoint โดยจำกัดไว้ที่ ±400 mA
+Current loop แปลง error ของกระแสเป็น duty แบบมีเครื่องหมาย เครื่องหมายใช้กำหนดขา DIR ส่วนขนาดส่งเข้า OCR1A
+ในโหมด open-loop (`d<duty>`) จะข้าม PI ทั้งสองตัว แล้วส่ง duty ไปที่ H-bridge ตรงๆ
 
 ### Hardware และ Pinout
 
@@ -132,6 +181,20 @@ Firmware แบบ bare-metal (เขียน register ตรง) สำหร�
 Gain และ limit อยู่ใน `include/main.h`
 ค่า calibration มี `K_CAL_SPEED` ใน `main.h` และ `ADC_OFFSET` / `K_CAL_CURRENT` ใน `include/adc.h`
 ถ้าใช้ motor, encoder หรือ shunt ที่ต่างจากนี้ ให้คำนวณค่าพวกนี้ใหม่ก่อน ดูสูตรได้ในหัวข้อ [Tuning](#tuning) ด้านบน
+
+### ข้อจำกัดที่รู้อยู่
+
+- **Telemetry ทำให้ main loop ช้าลง:** `printf` 4 บรรทัดส่งประมาณ 40 ตัวอักษรต่อรอบ ที่ 115200 baud ใช้เวลาประมาณ 3.5 ms
+  ผลคือ current loop ทำงานจริงประมาณทุก 4 ms แทนที่จะเป็น 2 ms และรอบของ speed loop ก็ไม่คงที่
+  ค่าความเร็วยังถูกต้อง เพราะคำนวณจาก Δt ที่วัดจริง แต่ gain ที่ใช้ได้ผลจริงจะขึ้นกับจังหวะเวลานี้
+- **ความละเอียดของความเร็วต่ำ:** encoder แบบ 1x ได้ 11 count ต่อรอบมอเตอร์
+  ใน 10 ms นับได้ 1 count เท่ากับประมาณ 16 RPM ที่แกนขาออก ความเร็วต่ำจึงมี noise มาก
+  ถ้าเปลี่ยนเป็น 4x (ใช้ INT0 + INT1 และนับทั้งสองขอบ) จะละเอียดขึ้น 4 เท่า
+- **ไม่มีการปรับรูป setpoint:** ถ้าเปลี่ยน setpoint แบบ step ตัว speed loop จะชนเพดาน ±400 mA ทันที เมื่อ step ใหญ่จึงมี overshoot
+- **Anti-windup มีแค่การ clamp integrator**
+- **ไม่มี over-current protection ระดับ hardware:** กระแสถูกจำกัดแค่ด้วยการ clamp setpoint ใน software ถ้ามอเตอร์ติดขัดหรือ firmware มีปัญหา hardware จะไม่ตัดให้
+- **ADC offset เป็นค่าคงที่:** `ADC_OFFSET` ไม่ได้ calibrate ตอนเปิดเครื่อง ถ้า amplifier drift ค่ากระแสจะเพี้ยนตาม
+- **การ parse คำสั่งยังพื้นฐาน:** ข้อความที่ไม่ใช่ตัวเลขจะถูกอ่านเป็น `0` ซึ่งทำให้มอเตอร์หยุด
 
 ### License
 
